@@ -3,6 +3,12 @@ from django.contrib.auth.decorators import login_required
 from rentalcars.models import Carz
 from rentalcars.forms import RentDetailsForm, FinalRentDetailsForm
 from btmapp.utils import send_email_view
+from rest_framework import viewsets, status, filters
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django_filters.rest_framework import DjangoFilterBackend
+from rentalcars.serializers import CarzSerializer, CarzListSerializer, CarzCreateUpdateSerializer, CarzDetailSerializer
 
 # Create your views here.
 
@@ -169,3 +175,82 @@ def final_rent_details(request, id=0):
             "travelled_km": travelled_km,
         },
     )
+
+# ViewSet for Carz
+class CarzViewSet(viewsets.ModelViewSet):
+    """
+    API ViewSet para gestionar autos de alquiler
+    
+    Endpoints:
+      GET  /api/carz/              - Listado paginado con filtros
+      GET  /api/carz/{id}/         - Detalle individual
+      POST /api/carz/              - Crear auto (admin)
+      PATCH /api/carz/{id}/        - Actualizar auto
+      DELETE /api/carz/{id}/       - Eliminar auto
+      POST /api/carz/{id}/toggle_availability/  - Cambiar disponibilidad
+    """
+        
+    queryset = Carz.objects.all()
+    serializer_class = CarzSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['category', 'fuel_type', 'seat_capacity', 'is_available']
+    search_fields = ['car_name', 'company']
+    ordering_fields = ['price_per_day', 'rating', 'created_at']
+    ordering = ['-created_at']
+    
+    
+
+    def get_serializer_class(self):
+        """Usar serializer simplificado en listados"""
+        if self.action == 'list':
+            return CarzListSerializer
+        elif self.action in ['create', 'update', 'partial_update']:
+            return CarzCreateUpdateSerializer
+        return CarzSerializer
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def toggle_availability(self, request, pk=None):
+        """
+        Acción custom: cambiar disponibilidad de un auto
+        
+        Endpoint: POST /api/carz/{id}/toggle_availability/
+        
+        Ejemplo:
+          curl -X POST http://localhost:8000/api/carz/5/toggle_availability/
+          
+        Response:
+          {
+            "id": 5,
+            "car_name": "Honda City",
+            "is_available": false,
+            ...
+          }
+        """
+        car = self.get_object()
+        car.is_available = not car.is_available
+        car.save()
+        serializer = self.get_serializer(car)
+        return Response(serializer.data)
+    
+    def perform_create(self, serializer):
+        """
+        Hook que se ejecuta después de validar POST
+        Útil para agregar datos automáticos
+        """
+        # Ejemplo: registrar quién creó el auto
+        # serializer.save(created_by=self.request.user)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        """
+        Hook que se ejecuta al actualizar
+        """
+        serializer.save()
+
+# Agregar en seralizers.py:
+#class CarzSerializer(serializers.ModelSerializer):
+#    class Meta:
+#        model = Carz
+#        fields = '__all__'
+#        read_only_fields = ['id', 'created_at', 'updated_at']
